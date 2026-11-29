@@ -32,6 +32,42 @@ import UIKit
     #expect(place.frame == CGRect(x: 10, y: 20, width: 30, height: 40))
 }
 
+@MainActor @Test func aPieceWithItsTargetLostVanishesWhereItWasGoing() {
+    var target: FlightPlace? = FlightPlace(frame: CGRect(x: 200, y: 400, width: 100, height: 100), extras: [1])
+    var shown: FlightPlace?
+    let piece = FlightPiece(from: FlightPlace(frame: CGRect(x: 0, y: 0, width: 300, height: 300), extras: [0]), target: { target }) {
+        shown = $0
+    }
+    let group = FlightGroup(pieces: [piece])
+    var landed = false
+    group.onLanded = { landed = true }
+    group.start()
+    for _ in 0..<6 { group.step(1.0 / 120) }
+    target = nil
+    var frames = 0
+    while !landed { group.step(1.0 / 120); frames += 1; #expect(frames < 600) }
+    #expect(shown?.opacity == 0)
+    #expect(shown?.center == CGPoint(x: 250, y: 450))
+    #expect(abs((shown?.size.width ?? 0) - 86) < 0.5)
+    #expect(shown?.extras == [1])
+}
+
+@MainActor @Test func aPieceToldToKeepGoingWhenLostLandsWhereItWasGoing() {
+    var target: FlightPlace? = FlightPlace(frame: CGRect(x: 200, y: 400, width: 100, height: 100))
+    var shown: FlightPlace?
+    let piece = FlightPiece(from: FlightPlace(frame: CGRect(x: 0, y: 0, width: 300, height: 300)), target: { target }) { shown = $0 }
+    piece.lost = nil
+    let group = FlightGroup(pieces: [piece])
+    var landed = false
+    group.onLanded = { landed = true }
+    group.start()
+    target = nil
+    var frames = 0
+    while !landed { group.step(1.0 / 120); frames += 1; #expect(frames < 600) }
+    #expect(shown?.opacity == 1)
+    #expect(shown?.frame == CGRect(x: 200, y: 400, width: 100, height: 100))
+}
+
 @MainActor @Test func aPieceFollowsAMovingTargetAndLandsOnIt() {
     var target = FlightPlace(frame: CGRect(x: 200, y: 400, width: 80, height: 80))
     var shown: FlightPlace?

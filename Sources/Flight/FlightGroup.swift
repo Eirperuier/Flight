@@ -1,25 +1,38 @@
 #if canImport(UIKit)
 import UIKit
 
-/// Where a flying piece is: its middle, size, turn and corner radius, and any values of the
-/// caller's own (an opacity, a shadow's height) springing along with them.
+/// Where a flying piece is: its middle, size, turn, corner radius and opacity, and any values of the
+/// caller's own (a backdrop's opacity, a shadow's height) springing along with them.
 public struct FlightPlace: Equatable, Sendable {
     public var center: CGPoint
     public var size: CGSize
     public var turn: CGFloat
     public var corner: CGFloat
+    /// How much of it shows: a view flying is this opaque once it has been under 1.
+    public var opacity: CGFloat
     public var extras: [Double]
 
-    public init(center: CGPoint, size: CGSize, turn: CGFloat = 0, corner: CGFloat = 0, extras: [Double] = []) {
+    public init(center: CGPoint, size: CGSize, turn: CGFloat = 0, corner: CGFloat = 0, opacity: CGFloat = 1, extras: [Double] = []) {
         self.center = center
         self.size = size
         self.turn = turn
         self.corner = corner
+        self.opacity = opacity
         self.extras = extras
     }
 
-    public init(frame: CGRect, turn: CGFloat = 0, corner: CGFloat = 0, extras: [Double] = []) {
-        self.init(center: CGPoint(x: frame.midX, y: frame.midY), size: frame.size, turn: turn, corner: corner, extras: extras)
+    public init(frame: CGRect, turn: CGFloat = 0, corner: CGFloat = 0, opacity: CGFloat = 1, extras: [Double] = []) {
+        self.init(center: CGPoint(x: frame.midX, y: frame.midY), size: frame.size, turn: turn, corner: corner, opacity: opacity, extras: extras)
+    }
+
+    /// Gone where it is, as the viewer's picture goes with nowhere to close into: a little smaller about
+    /// its middle, faded out; the rest as it is.
+    public func vanished() -> FlightPlace {
+        var place = self
+        place.size = CGSize(width: size.width * 0.86, height: size.height * 0.86)
+        place.corner = corner * 0.86
+        place.opacity = 0
+        return place
     }
 
     /// `fraction` of the way from this place to `other`, each value straight between.
@@ -34,7 +47,7 @@ public struct FlightPlace: Equatable, Sendable {
     }
 
     var vector: [Double] {
-        [Double(center.x), Double(center.y), Double(size.width), Double(size.height), Double(turn), Double(corner)] + extras
+        [Double(center.x), Double(center.y), Double(size.width), Double(size.height), Double(turn), Double(corner), Double(opacity)] + extras
     }
 
     init(_ v: [Double]) {
@@ -42,7 +55,8 @@ public struct FlightPlace: Equatable, Sendable {
         size = CGSize(width: max(0, v[2]), height: max(0, v[3]))
         turn = CGFloat(v[4])
         corner = CGFloat(max(0, v[5]))
-        extras = Array(v.dropFirst(6))
+        opacity = CGFloat(min(max(v[6], 0), 1))
+        extras = Array(v.dropFirst(7))
     }
 }
 
@@ -50,8 +64,12 @@ public struct FlightPlace: Equatable, Sendable {
 /// asked every frame, so a target on content that scrolls is followed as it moves.
 @MainActor
 public final class FlightPiece {
-    /// Where it is going, in the group's coordinates, read every frame; nil keeps the last.
+    /// Where it is going, in the group's coordinates, read every frame; nil: it has none (see `lost`).
     public var target: () -> FlightPlace?
+    /// Where it goes once `target` has none, given where it was going (or where it is, with none yet):
+    /// by default it vanishes there (``FlightPlace/vanished()``), as the viewer's picture does with
+    /// nowhere to close into; nil keeps it going where it was.
+    public var lost: ((FlightPlace) -> FlightPlace?)? = { $0.vanished() }
     /// Puts it where it is now.
     public let apply: (FlightPlace) -> Void
     /// How long it waits before it sets off.
@@ -62,6 +80,8 @@ public final class FlightPiece {
     fileprivate var startDistance: Double = 1
     fileprivate var waited: Double = 0
     fileprivate var landed = false
+    /// Gone to where `lost` said: it stays on its way there.
+    fileprivate var isLost = false
 
     /// - Parameters:
     ///   - from: where it starts.
@@ -74,7 +94,7 @@ public final class FlightPiece {
         self.apply = apply
         self.delay = delay
         let values = from.vector
-        let tolerances = [0.25, 0.25, 0.25, 0.25, 0.001, 0.1] + Array(repeating: 0.002, count: from.extras.count)
+        let tolerances = [0.25, 0.25, 0.25, 0.25, 0.001, 0.1, 0.002] + Array(repeating: 0.002, count: from.extras.count)
         springs = SpringVector(values: values, tolerances: tolerances, spring: .transition)
         var velocities = Array(repeating: 0.0, count: values.count)
         velocities[0] = Double(velocity.x)
@@ -93,8 +113,12 @@ public final class FlightPiece {
     public convenience init(view: UIView, from: FlightPlace, velocity: CGPoint = .zero, delay: Double = 0, target: @escaping () -> FlightPlace?,
                             laysOut: Bool = false, extras: ((FlightPlace) -> Void)? = nil) {
         view.isUserInteractionEnabled = false
+        let fades = Fades()
         self.init(from: from, velocity: velocity, delay: delay, target: target) { [weak view] place in
             guard let view else { return }
+            // Its opacity left alone till the flight takes it under 1 (a piece vanishing).
+            if place.opacity < 1 { fades.on = true }
+            if fades.on { view.alpha = place.opacity }
             view.bounds = CGRect(origin: .zero, size: place.size)
             view.center = place.center
             view.transform = place.turn == 0 ? .identity : CGAffineTransform(rotationAngle: place.turn)
@@ -106,6 +130,20 @@ public final class FlightPiece {
 
     /// Where it is now.
     public var place: FlightPlace { FlightPlace(springs.values) }
+
+    /// Its target now, or where `lost` sends it with none: nil to keep going where it was.
+    fileprivate func destination() -> FlightPlace? {
+        if !isLost, let place = target() { return place }
+        guard let lost else { return nil }
+        if !isLost {
+            isLost = true
+            return lost(aimed ? aim : place)
+        }
+        return aim
+    }
+
+    /// It has had a target to go to.
+    fileprivate var aimed = false
 
     /// How far it has come, 0 at the start to 1 landed: what of a moving target it is carried with.
     public var arrived: Double {
@@ -119,6 +157,7 @@ public final class FlightPiece {
     /// Sets off for `place` afresh: velocity kept, the way to go measured from here.
     fileprivate func aim(at place: FlightPlace, spring: FlightSpring) {
         aim = place
+        aimed = true
         springs.retarget(place.vector, spring: spring)
         startDistance = max(Self.distance(springs), 1)
         landed = false
@@ -130,7 +169,7 @@ public final class FlightPiece {
     fileprivate func follow(_ place: FlightPlace, spring: FlightSpring) {
         guard place != aim else { return }
         let sameShape = abs(place.size.width - aim.size.width) < 0.5 && abs(place.size.height - aim.size.height) < 0.5
-            && place.turn == aim.turn && place.corner == aim.corner && place.extras == aim.extras
+            && place.turn == aim.turn && place.corner == aim.corner && place.opacity == aim.opacity && place.extras == aim.extras
         guard sameShape else {
             // Keep how far it has come: a new aim mid-way doesn't start the carrying over.
             let carried = arrived
@@ -172,7 +211,7 @@ public final class FlightGroup {
     public func start() {
         for piece in pieces {
             piece.apply(piece.place)
-            if let place = piece.target() { piece.aim(at: place, spring: spring) }
+            if let place = piece.destination() { piece.aim(at: place, spring: spring) }
         }
         clock.start()
     }
@@ -182,12 +221,15 @@ public final class FlightGroup {
     public func retarget(_ targets: (Int) -> (() -> FlightPlace?)?, spring: FlightSpring? = nil, delays: ((Int) -> Double)? = nil) {
         if let spring { self.spring = spring }
         for (i, piece) in pieces.enumerated() {
-            if let target = targets(i) { piece.target = target }
+            if let target = targets(i) {
+                piece.target = target
+                piece.isLost = false
+            }
             if let delays {
                 piece.delay = delays(i)
                 piece.waited = 0
             }
-            if let place = piece.target() { piece.aim(at: place, spring: self.spring) }
+            if let place = piece.destination() { piece.aim(at: place, spring: self.spring) }
         }
         clock.start()
     }
@@ -201,7 +243,7 @@ public final class FlightGroup {
     func step(_ dt: Double) {
         var flying = false
         for piece in pieces {
-            if let place = piece.target() { piece.follow(place, spring: spring) }
+            if let place = piece.destination() { piece.follow(place, spring: spring) }
             if piece.waited < piece.delay {
                 piece.waited += dt
                 flying = true
@@ -217,5 +259,10 @@ public final class FlightGroup {
             onLanded?()
         }
     }
+}
+/// Whether a view flying has had its opacity taken under 1, kept between frames.
+@MainActor
+private final class Fades {
+    var on = false
 }
 #endif
