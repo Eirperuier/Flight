@@ -38,6 +38,17 @@ import AppKit
     #expect(ImageContent(PreviewImage(url: url)).still() != nil)
 }
 
+@MainActor @Test func anImageThatCannotLoadSaysSo() async throws {
+    struct Missing: Error {}
+    let content = ImageContent(PreviewImage(placeholder: nil) { throw Missing() })
+    #expect(!content.failed)
+    await withCheckedContinuation { done in
+        content.load { done.resume() }
+    }
+    #expect(content.failed)
+    #expect(content.still() == nil)
+}
+
 @MainActor @Test func aVideoShowsItsPosterUntilItsFirstFrameIsIn() async throws {
     let url = try await movie(width: 64, height: 48, frames: 6)
     defer { try? FileManager.default.removeItem(at: url) }

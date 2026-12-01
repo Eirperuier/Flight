@@ -9,6 +9,18 @@ import Testing
     #expect(frame.placing(wide, .fit) == CGRect(x: 10, y: 45, width: 100, height: 50))
 }
 
+@Test func aWaitingPictureKeepsItsOwnSizeAboveTheSpinner() {
+    let page = CGRect(x: 0, y: 0, width: 400, height: 800)
+    // An icon stays as small as it was on screen; the two together are in the middle.
+    let icon = WaitingLayout.picture(CGSize(width: 40, height: 40), in: page)
+    #expect(icon == CGRect(x: 180, y: 352, width: 40, height: 40))
+    #expect(WaitingLayout.spinnerCenter(under: icon, in: page) == CGPoint(x: 200, y: 430))
+    // A big one is no more than half the page wide.
+    #expect(WaitingLayout.picture(CGSize(width: 1000, height: 500), in: page) == CGRect(x: 100, y: 322, width: 200, height: 100))
+    // With none, the spinner is in the middle.
+    #expect(WaitingLayout.spinnerCenter(under: nil, in: page) == CGPoint(x: 200, y: 400))
+}
+
 @Test func theGrabbedPointStaysUnderTheFinger() {
     let start = HeroState.presented(CGRect(x: 0, y: 100, width: 400, height: 600))
     let anchor = CGPoint(x: 120, y: 300)

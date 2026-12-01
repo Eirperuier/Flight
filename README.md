@@ -158,7 +158,7 @@ On iOS, put buttons on the bars through `preview.page.navigationItem` and `previ
 - `PreviewImage(url:placeholder:)`: a remote or file URL, decoded off the main thread (orientation applied, longest side at most 4096 px) and kept in a small cache.
 - `PreviewImage(placeholder:load:)`: your own loader.
 
-Pass the thumbnail you already have as the `placeholder`: the transition starts from it on the first frame and the full image fades in when it arrives. Without one, the viewer takes a picture of the thumbnail as it is on screen and starts from that, so it never waits.
+Pass the thumbnail you already have as the `placeholder`: the transition starts from it on the first frame and the full image fades in when it arrives. Without one, the viewer takes a picture of the thumbnail as it is on screen and flies that, so it never waits; but as that picture may be an icon or a loading placeholder, it is never stretched to the screen: it lands in the middle at its own size with a spinner under it, and the full image grows out of it when it arrives (or a mark takes the spinner's place if it can't be loaded).
 
 The thumbnail can be any view: `Image`, `AsyncImage`, Kingfisher's `KFImage`, SDWebImage's `WebImage`. To load the full image with your own image library, use `PreviewImage(placeholder:load:)`:
 
@@ -192,6 +192,7 @@ Anything else, or a video played your own way, is a `PreviewContent`: the viewer
 - `makeView(for:)`: a view over the still, laid out at its size, zoomed and clipped with it, on the page and in flight; or nil for the still alone (a web page you would rather not resize every frame flies as its still).
 - `setState(_:)`: `.onScreen`, `.moving` (flying or dragged) or `.offScreen`, as it changes.
 - `load(changed:)` and `cancel()`: get a better still, and stop when the viewer closes.
+- `failed`: nothing is coming; a page with no still stops waiting and says so (call `changed` when it fails).
 
 For a video that keeps playing in your feed, give the viewer the feed's player: the page and the flight show the same frames as the thumbnail, and it lands on the frame the thumbnail is showing.
 

@@ -30,12 +30,17 @@ import AppKit
 /// The viewer asks for an item's content when its page is about to be shown, once while it is open.
 @MainActor
 public protocol PreviewContent: AnyObject {
-    /// A picture of the content as it is now; nil before there is any, when the viewer draws a
-    /// picture of the thumbnail instead. Asked when a page is built, when the content flies off
-    /// its page, and after `changed`.
+    /// A picture of the content as it is now; nil before there is any, when the page waits for
+    /// one: the thumbnail's picture at its own size in the middle (never stretched to the screen,
+    /// as it may be an icon or a placeholder), a spinner under it. Asked when a page is built,
+    /// when the content flies off its page, and after `changed`.
     func still() -> PreviewPlatformImage?
+    /// Nothing is coming (it couldn't be loaded): a page with no still stops waiting and says so.
+    /// Asked after `changed`.
+    var failed: Bool { get }
     /// Starts getting what the content shows; call `changed` when there is a better still (the
-    /// full image, a video's first frame). Called once, when the content is first wanted.
+    /// full image, a video's first frame), or when it has failed. Called once, when the content
+    /// is first wanted.
     func load(changed: @escaping @MainActor () -> Void)
     /// The viewer has closed: stop loading.
     func cancel()
@@ -50,6 +55,7 @@ public protocol PreviewContent: AnyObject {
 }
 
 extension PreviewContent {
+    public var failed: Bool { false }
     public func load(changed: @escaping @MainActor () -> Void) {}
     public func cancel() {}
     public func makeView(for place: PreviewContentPlace) -> PreviewPlatformView? { nil }
@@ -101,6 +107,7 @@ final class ImageContent: PreviewContent {
     private let image: PreviewImage
     private var loaded: PreviewPlatformImage?
     private var task: Task<Void, Never>?
+    private(set) var failed = false
 
     init(_ image: PreviewImage) { self.image = image }
 
@@ -116,7 +123,12 @@ final class ImageContent: PreviewContent {
         // The loader decodes what it loads; an image handed over is made ready to draw here.
         let prepares = image.key == nil
         task = Task { [weak self] in
-            guard let full = try? await load() else { return }
+            guard let full = try? await load() else {
+                guard !Task.isCancelled, let self else { return }
+                self.failed = true
+                changed()
+                return
+            }
             let ready = prepares ? await PreviewImageLoader.prepared(full) : full
             guard let self else { return }
             self.loaded = ready

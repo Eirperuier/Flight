@@ -35,6 +35,33 @@ extension CGRect {
     }
 }
 
+/// A page waiting for its content's still: the thumbnail's picture as it was on screen (an icon,
+/// a placeholder: nothing to stretch to the screen) at its own size, a spinner under it, the two
+/// together in the middle.
+enum WaitingLayout {
+    /// Between the picture and the spinner.
+    static let gap: CGFloat = 20
+    /// The spinner's side, that the picture makes room for.
+    static let spinner: CGFloat = 36
+
+    /// Where the thumbnail's picture, `size`, waits on a page: at its own size, no more than half
+    /// the page wide or a third of it high.
+    static func picture(_ size: CGSize, in page: CGRect) -> CGRect {
+        guard size.hasArea, page.width > 0, page.height > 0 else { return CGRect(origin: page.center, size: .zero) }
+        let room = CGSize(width: page.width / 2, height: page.height / 3)
+        let shown = size.width <= room.width && size.height <= room.height
+            ? size : CGRect(origin: .zero, size: room).placing(size, .fit).size
+        let top = page.midY - (shown.height + gap + spinner) / 2
+        return CGRect(x: page.midX - shown.width / 2, y: top, width: shown.width, height: shown.height)
+    }
+
+    /// The spinner's centre: under the picture, or in the middle with none.
+    static func spinnerCenter(under picture: CGRect?, in page: CGRect) -> CGPoint {
+        guard let picture, picture.size.hasArea else { return page.center }
+        return CGPoint(x: picture.midX, y: picture.maxY + gap + spinner / 2)
+    }
+}
+
 /// Where the moving image is during a transition or a drag: the whole image's rect, the
 /// visible part of it (a thumbnail crops), the corner radius of that part, how dark the
 /// backdrop is and how opaque the image is. Every value animates on the same spring, so a

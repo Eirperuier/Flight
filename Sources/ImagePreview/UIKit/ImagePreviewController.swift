@@ -136,8 +136,11 @@ public final class ImagePreviewController {
     private var isLayingOut = false
 
     private var contents: [Int: any PreviewContent] = [:]
-    /// Pictures of thumbnails as they are on screen, for contents with no still yet.
+    /// Pictures of thumbnails as they are on screen, for contents with no still yet: they stand in
+    /// for them at their own size, never fitted to the screen (`WaitingLayout`).
     private var fallbacks: [Int: UIImage] = [:]
+    /// Those thumbnails' corner radii, which the pictures keep.
+    private var fallbackCorners: [Int: CGFloat] = [:]
 
     private var heroState = HeroState.presented(.zero)
     /// The flight between the thumbnail and full screen, among the page's layers.
@@ -274,17 +277,29 @@ public final class ImagePreviewController {
     }
 
     private func didLoad(at i: Int) {
-        guard let image = currentImage(i) else { return }
         if let page = pages[i] {
             let before = page.image != nil ? page.imageView.layer.contents : nil
-            page.setImage(image)
+            // On screen, the still grows out of the picture the page waited with.
+            fill(page, at: i, growing: i == index && phase == .presented)
             if let before { crossfade(page.imageView, from: before) }
         }
-        if i == index, !hero.isHidden {
+        if i == index, !hero.isHidden, let image = currentImage(i), image !== hero.imageView.image {
+            let stoodIn = heroShowsStandIn
             let before = hero.imageView.layer.contents
             hero.imageView.image = image
             crossfade(hero.imageView, from: before)
+            if stoodIn { hero.setLiveView(content(i).makeView(for: .flight)) }
             retargetHero()
+        }
+    }
+
+    /// Shows on a page what there is of its content: its still, or the page waiting for one.
+    private func fill(_ page: PreviewPageView, at i: Int, growing: Bool = false) {
+        let content = content(i)
+        if let still = content.still() {
+            page.setImage(still, growing: growing)
+        } else {
+            page.wait(showing: fallbacks[i], cornerRadius: fallbackCorners[i] ?? 0, failed: content.failed)
         }
     }
 
@@ -310,7 +325,7 @@ public final class ImagePreviewController {
         for i in wanted where pages[i] == nil {
             let page = PreviewPageView(frame: pageFrame(i))
             page.maximumZoomFactor = configuration.maximumZoomScale
-            page.setImage(currentImage(i))
+            fill(page, at: i)
             page.setLiveView(content(i).makeView(for: .page))
             pager.addSubview(page)
             pages[i] = page
@@ -382,9 +397,24 @@ public final class ImagePreviewController {
 
     // MARK: Opening and closing
 
+    /// Where the image is on its page: fitted to the screen; a picture of the thumbnail standing in for it
+    /// where the page waits (`WaitingLayout`).
     private var fittedFrame: CGRect {
         guard let root else { return .zero }
-        return root.bounds.placing(hero.imageView.image?.size ?? .zero, .fit)
+        let size = hero.imageView.image?.size ?? .zero
+        return heroShowsStandIn ? WaitingLayout.picture(size, in: root.bounds) : root.bounds.placing(size, .fit)
+    }
+
+    /// The image open on its page; a picture of the thumbnail keeps the thumbnail's corners.
+    private var presentedState: HeroState {
+        var state = HeroState.presented(fittedFrame)
+        if heroShowsStandIn { state.cornerRadius = fallbackCorners[index] ?? 0 }
+        return state
+    }
+
+    /// The hero has no still to show: a picture of the thumbnail (or nothing) stands in for one.
+    private var heroShowsStandIn: Bool {
+        hero.imageView.image == nil || hero.imageView.image === fallbacks[index]
     }
 
     /// Opens once the stage is in the window and has its size, before that frame is drawn.
@@ -397,9 +427,12 @@ public final class ImagePreviewController {
     private func open() {
         trace("open")
         let source = sourceProvider(index)
-        if currentImage(index) == nil, let snap = snapshot(source) { fallbacks[index] = snap }
+        if currentImage(index) == nil, let snap = snapshot(source) {
+            fallbacks[index] = snap
+            fallbackCorners[index] = source?.cornerRadius
+        }
         updatePages()
-        currentPage?.setImage(currentImage(index))
+        if let page = currentPage { fill(page, at: index) }
 
         let image = currentImage(index)
         showHero(image)
@@ -425,7 +458,7 @@ public final class ImagePreviewController {
             self.layers = nil
         }
         setHero(.vanished(from: fitted))
-        animateHero(to: .presented(fitted), spring: configuration.transitionSpring) { [weak self] in
+        animateHero(to: presentedState, spring: configuration.transitionSpring) { [weak self] in
             self?.didSettlePresented()
         }
     }
@@ -433,17 +466,18 @@ public final class ImagePreviewController {
     private func didSettlePresented() {
         trace("settled")
         phase = .presented
-        currentPage?.setImage(currentImage(index))
+        if let page = currentPage { fill(page, at: index) }
         pager.isHidden = false
         hideHero()
         setAccessories(visible: true)
         navigation?.setNeedsUpdateOfHomeIndicatorAutoHidden()
     }
 
-    /// Shows the content on screen in the hero: the still, and the content's view over it.
+    /// Shows the content on screen in the hero: the still, and the content's view over it (none over a
+    /// picture of the thumbnail standing in for a still).
     private func showHero(_ still: UIImage?) {
         hero.imageView.image = still
-        hero.setLiveView(content(index).makeView(for: .flight))
+        hero.setLiveView(heroShowsStandIn ? nil : content(index).makeView(for: .flight))
         hero.isHidden = false
     }
 
@@ -476,10 +510,11 @@ public final class ImagePreviewController {
     /// Moves the image from the page into the hero, where it can be dragged and flown.
     private func liftHero() {
         guard let root, let page = currentPage else { return }
-        let image = page.imageView.convert(page.imageView.bounds, to: root)
+        let image = page.shownFrame(in: root)
         showHero(currentImage(index) ?? page.image)
         castShadow(from: sourceProvider(index))
-        setHero(HeroState(image: image, clip: image.intersection(root.bounds), cornerRadius: 0, backdrop: 1))
+        let corner = page.isWaiting ? fallbackCorners[index] ?? 0 : 0
+        setHero(HeroState(image: image, clip: image.intersection(root.bounds), cornerRadius: corner, backdrop: 1))
         pager.isHidden = true
     }
 
@@ -574,7 +609,7 @@ public final class ImagePreviewController {
         guard springs != nil else { return }
         switch phase {
         case .opening, .restoring:
-            springs?.retarget(HeroState.presented(fittedFrame).vector)
+            springs?.retarget(presentedState.vector)
         case .closing:
             springs?.retarget(closedTarget(closingSource).vector)
         case .presented, .dragging, .closed:
@@ -624,7 +659,7 @@ public final class ImagePreviewController {
                 close(velocity: v)
             } else {
                 phase = .restoring
-                animateHero(to: .presented(fittedFrame), spring: configuration.restoreSpring, velocity: v) { [weak self] in
+                animateHero(to: presentedState, spring: configuration.restoreSpring, velocity: v) { [weak self] in
                     self?.didSettlePresented()
                 }
             }
@@ -781,7 +816,7 @@ public final class ImagePreviewController {
         let done = flightDone
         endFlight()
         if flight.kind == .opening {
-            animateHero(to: .presented(fittedFrame), spring: configuration.transitionSpring) { done?() }
+            animateHero(to: presentedState, spring: configuration.transitionSpring) { done?() }
         } else {
             animateHero(to: closedTarget(source), spring: configuration.transitionSpring) { done?() }
         }
@@ -813,7 +848,7 @@ public final class ImagePreviewController {
         guard let slotState = sourceState(source, at: now.slotFrame) else { return }
         var state: HeroState
         switch flight.kind {
-        case .opening: state = slotState.mixed(with: .presented(fittedFrame), g)
+        case .opening: state = slotState.mixed(with: presentedState, g)
         case .closing: state = (flightStart ?? slotState).mixed(with: slotState, g)
         }
         state = state.centred(at: clip.center)
