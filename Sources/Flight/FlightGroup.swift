@@ -86,10 +86,12 @@ public final class FlightPiece {
     /// - Parameters:
     ///   - from: where it starts.
     ///   - velocity: how fast its middle is moving as it sets off (a finger's, let go), points a second.
+    ///   - growth: how fast its size is changing as it sets off, points a second (a card a finger
+    ///     was shrinking keeps shrinking, rather than stopping and starting again).
     ///   - target: where it goes, read every frame.
     ///   - delay: seconds before it sets off.
     ///   - apply: puts it at a place; called every frame it moves.
-    public init(from: FlightPlace, velocity: CGPoint = .zero, delay: Double = 0, target: @escaping () -> FlightPlace?, apply: @escaping (FlightPlace) -> Void) {
+    public init(from: FlightPlace, velocity: CGPoint = .zero, growth: CGSize = .zero, delay: Double = 0, target: @escaping () -> FlightPlace?, apply: @escaping (FlightPlace) -> Void) {
         self.target = target
         self.apply = apply
         self.delay = delay
@@ -99,6 +101,8 @@ public final class FlightPiece {
         var velocities = Array(repeating: 0.0, count: values.count)
         velocities[0] = Double(velocity.x)
         velocities[1] = Double(velocity.y)
+        velocities[2] = Double(growth.width)
+        velocities[3] = Double(growth.height)
         springs.set(values: values, velocities: velocities)
         aim = from
     }
@@ -110,11 +114,11 @@ public final class FlightPiece {
     ///   element between two layouts of the same thing (a card narrow in one place, wide in the
     ///   other): its parts keep their own sizes and slide to their places, a bar widens, text stays
     ///   sharp, where a picture of it would stretch. Off, it is only resized, for a picture.
-    public convenience init(view: UIView, from: FlightPlace, velocity: CGPoint = .zero, delay: Double = 0, target: @escaping () -> FlightPlace?,
+    public convenience init(view: UIView, from: FlightPlace, velocity: CGPoint = .zero, growth: CGSize = .zero, delay: Double = 0, target: @escaping () -> FlightPlace?,
                             laysOut: Bool = false, extras: ((FlightPlace) -> Void)? = nil) {
         view.isUserInteractionEnabled = false
         let fades = Fades()
-        self.init(from: from, velocity: velocity, delay: delay, target: target) { [weak view] place in
+        self.init(from: from, velocity: velocity, growth: growth, delay: delay, target: target) { [weak view] place in
             guard let view else { return }
             // Its opacity left alone till the flight takes it under 1 (a piece vanishing).
             if place.opacity < 1 { fades.on = true }
