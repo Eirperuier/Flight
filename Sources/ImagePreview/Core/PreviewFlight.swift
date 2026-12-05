@@ -80,6 +80,22 @@ struct TurnedRect: Equatable {
 
     func overlaps(_ other: TurnedRect) -> Bool { clearance(from: other, along: CGVector(dx: 1, dy: 0)) > 0 }
 
+    /// What of it shows inside `clip` (a view clipping it to its bounds): nil if nothing does. Only
+    /// when both are turned alike is it cut; turned otherwise it is kept whole, as before.
+    func clipped(to clip: TurnedRect) -> TurnedRect? {
+        guard abs(remainder(turn - clip.turn, .pi * 2)) < 1e-3 else { return self }
+        // In the clip's own unturned space, about its centre.
+        let c = cos(clip.turn), s = sin(clip.turn)
+        let dx = center.x - clip.center.x, dy = center.y - clip.center.y
+        let local = CGRect(x: dx * c + dy * s - size.width / 2, y: -dx * s + dy * c - size.height / 2,
+                           width: size.width, height: size.height)
+        let bounds = CGRect(x: -clip.size.width / 2, y: -clip.size.height / 2, width: clip.size.width, height: clip.size.height)
+        let cut = local.intersection(bounds)
+        guard !cut.isNull, cut.width > 0.5, cut.height > 0.5 else { return nil }
+        return TurnedRect(center: CGPoint(x: clip.center.x + cut.midX * c - cut.midY * s, y: clip.center.y + cut.midX * s + cut.midY * c),
+                          size: cut.size, turn: turn)
+    }
+
     /// How far its corners stick out of `bounds`.
     func outside(_ bounds: CGRect) -> CGFloat {
         corners.reduce(0) { max($0, bounds.minX - $1.x, $1.x - bounds.maxX, bounds.minY - $1.y, $1.y - bounds.maxY) }

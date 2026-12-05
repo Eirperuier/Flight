@@ -17,11 +17,17 @@ final class PreviewLayers {
         weak var parent: UIView?
         /// The thumbnail's ancestor in the same parent (or the thumbnail).
         weak var under: UIView?
-        /// What of it draws, whose frames are its shapes.
-        var parts: [WeakView]
+        /// What of it draws, each cut by the views between it and the layer that clip it (a long message
+        /// folded to its first lines draws only those): its shapes.
+        var parts: [Part]
         let paged: Bool
     }
     private struct WeakView { weak var view: UIView? }
+    private struct Part {
+        weak var view: UIView?
+        /// Its ancestors in the layer that clip what they hold, outermost first.
+        var clips: [WeakView]
+    }
 
     private let layers: [Layer]
     private weak var thumbnail: UIView?
@@ -56,11 +62,11 @@ final class PreviewLayers {
             // Lowest first: by zPosition, then by order.
             above.sort { ($0.0.layer.zPosition, $0.1) < ($1.0.layer.zPosition, $1.1) }
             for (sibling, _) in above {
-                var parts: [UIView] = []
-                Self.collectParts(of: sibling, in: window, into: &parts)
+                var parts: [Part] = []
+                Self.collectParts(of: sibling, in: window, clips: [], into: &parts)
                 guard !parts.isEmpty else { continue }
-                if parts.count > 24 { parts = [sibling] }
-                layers.append(Layer(view: sibling, parent: parent, under: child, parts: parts.map { WeakView(view: $0) },
+                if parts.count > 24 { parts = [Part(view: sibling, clips: [])] }
+                layers.append(Layer(view: sibling, parent: parent, under: child, parts: parts,
                                     paged: scroller.map { sibling.isDescendant(of: $0) } ?? false))
             }
             if parent === window { break }
@@ -79,16 +85,28 @@ final class PreviewLayers {
         return nil
     }
 
-    /// The views in `view` that draw something on screen: a colour, contents, a material.
-    private static func collectParts(of view: UIView, in window: UIWindow, into parts: inout [UIView]) {
+    /// The views in `view` that draw something on screen: a colour, contents, a material; each with
+    /// the views around it that clip it (`clips`), what of it is on screen being what shows inside them.
+    private static func collectParts(of view: UIView, in window: UIWindow, clips: [UIView], into parts: inout [Part]) {
         guard !view.isHidden, view.alpha > 0.01, !isScrollChrome(view), !isViewer(view), parts.count <= 24 else { return }
-        let frame = view.convert(view.bounds, to: window)
-        if view.clipsToBounds, !frame.intersects(window.bounds) { return }
+        var frame = view.convert(view.bounds, to: window)
+        for clip in clips { frame = frame.intersection(clip.convert(clip.bounds, to: window)) }
+        let shows = !frame.isNull && frame.intersects(window.bounds)
+        let holdsInside = clipsWhatItHolds(view)
+        // Clipping, with nothing of it showing: nothing it holds shows either.
+        if !shows, holdsInside { return }
         if draws(view) {
-            if frame.intersects(window.bounds) { parts.append(view) }
+            if shows { parts.append(Part(view: view, clips: clips.map { WeakView(view: $0) })) }
             if view is UIVisualEffectView { return }
         }
-        for sub in view.subviews { collectParts(of: sub, in: window, into: &parts) }
+        let inside = holdsInside ? clips + [view] : clips
+        for sub in view.subviews { collectParts(of: sub, in: window, clips: inside, into: &parts) }
+    }
+
+    /// Whether what `view` holds shows only inside its bounds: it clips, or it is masked (a mask is
+    /// taken as its bounds).
+    private static func clipsWhatItHolds(_ view: UIView) -> Bool {
+        view.clipsToBounds || view.layer.masksToBounds || view.layer.mask != nil
     }
 
     private static func draws(_ view: UIView) -> Bool {
@@ -121,7 +139,17 @@ final class PreviewLayers {
     /// Each layer's shapes now, in the stage.
     func shapes() -> [[TurnedRect]] {
         guard let stage else { return layers.map { _ in [] } }
-        return layers.map { layer in layer.parts.compactMap { $0.view.flatMap { Self.turnedFrame(of: $0, in: stage) } } }
+        return layers.map { layer in
+            layer.parts.compactMap { part in
+                guard let view = part.view, var shape = Self.turnedFrame(of: view, in: stage) else { return nil }
+                for clip in part.clips {
+                    guard let clip = clip.view, let bounds = Self.turnedFrame(of: clip, in: stage) else { continue }
+                    guard let cut = shape.clipped(to: bounds) else { return nil }
+                    shape = cut
+                }
+                return shape
+            }
+        }
     }
 
     var paged: [Bool] { layers.map(\.paged) }

@@ -141,3 +141,25 @@ func opensOverEveryLayerWithALatePlan(_ i: Int, _ scroll: Double) {
     _ = fly(&left, i, scroll: scroll)
     #expect(left.isDone && left.isOverAll && !left.landedUncleared)
 }
+
+// A long message folded to its first lines: its text runs far past the bubble that clips it, but
+// only the bubble's part of it lies on anything (agent-space-ios, 12/5: the text, 1025 pt tall,
+// was taken as covering the picture under it and the middle of the screen).
+@Test func aPartIsCutByWhatClipsIt() throws {
+    let bubble = TurnedRect(CGRect(x: 77, y: -202, width: 323, height: 240))
+    let text = TurnedRect(CGRect(x: 89, y: -194, width: 299, height: 1025))
+    let shown = try #require(text.clipped(to: bubble))
+    #expect(abs(shown.center.y - (-194 + 38) / 2) < 0.01)
+    #expect(abs(shown.size.height - 232) < 0.01)
+    #expect(abs(shown.size.width - 299) < 0.01)
+    let picture = TurnedRect(CGRect(x: 20, y: 464, width: 380, height: 220))
+    #expect(picture.overlaps(text))
+    #expect(!picture.overlaps(shown))
+    // Cut away whole: nothing of it shows.
+    #expect(TurnedRect(CGRect(x: 0, y: 300, width: 50, height: 50)).clipped(to: bubble) == nil)
+    // Turned alike, it is cut in its own turned space.
+    let turned = TurnedRect(center: CGPoint(x: 100, y: 100), size: CGSize(width: 40, height: 400), turn: 0.3)
+    let frame = TurnedRect(center: CGPoint(x: 100, y: 100), size: CGSize(width: 100, height: 100), turn: 0.3)
+    let cut = try #require(turned.clipped(to: frame))
+    #expect(abs(cut.size.height - 100) < 0.01 && abs(cut.center.x - 100) < 0.01 && abs(cut.turn - 0.3) < 1e-6)
+}
