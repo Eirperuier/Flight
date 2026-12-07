@@ -95,6 +95,24 @@ extension View {
         modifier(ImagePreviewModifier(selection: selection, items: items, configuration: configuration, image: image, actions: actions, page: page))
     }
 
+    /// What a long press on an item's image in the viewer opens (on the Mac, a secondary click): a
+    /// `UIMenu`, an `NSMenu` on macOS, or nil for nothing. Put it after ``imagePreview(selection:items:configuration:image:)``.
+    /// Save the image or video with ``PreviewPhotos``.
+    ///
+    /// ```swift
+    /// .imagePreview(selection: $opened, items: photos) { photo in
+    ///     PreviewImage(url: photo.url, placeholder: photo.thumbnail)
+    /// }
+    /// .imagePreviewMenu { (photo: Photo) in
+    ///     UIMenu(children: [UIAction(title: "Save to Photos") { _ in
+    ///         Task { try await PreviewPhotos.save(url: photo.url) }
+    ///     }])
+    /// }
+    /// ```
+    public func imagePreviewMenu<Item>(_ menu: @escaping @MainActor (Item) -> PreviewPlatformMenu?) -> some View {
+        environment(\.imagePreviewMenu, PreviewMenuProvider { ($0 as? Item).flatMap(menu) })
+    }
+
     /// Marks this view as the thumbnail of the item with `id`: the viewer opens out of it and
     /// closes back into it, and it is hidden while its image is out.
     ///
@@ -236,7 +254,8 @@ final class PreviewPresenter {
         registry: PreviewRegistry,
         image: @escaping (Item) -> Media,
         actions: @escaping (Item) -> Actions,
-        page: @escaping (ImagePreviewPage) -> Page
+        page: @escaping (ImagePreviewPage) -> Page,
+        menu: PreviewMenuProvider? = nil
     ) {
         let selected = selection.wrappedValue
         guard let selected else {
@@ -267,6 +286,7 @@ final class PreviewPresenter {
             self.shownID = nil
             if selection.wrappedValue != nil { selection.wrappedValue = nil }
         }
+        if let menu { controller.menu = { i in menu.menu(items[i]) } }
         controller.setPage(actions: { context in actions(items[context.index]) }, page)
         self.controller = controller
         shownID = AnyHashable(selected)
@@ -283,6 +303,7 @@ struct ImagePreviewModifier<Item: Identifiable, Media: PreviewMediaConvertible, 
     let page: (ImagePreviewPage) -> Page
     @State private var registry = PreviewRegistry()
     @State private var presenter = PreviewPresenter()
+    @Environment(\.imagePreviewMenu) private var menu
 
     func body(content: Content) -> some View {
         content
@@ -291,7 +312,7 @@ struct ImagePreviewModifier<Item: Identifiable, Media: PreviewMediaConvertible, 
             .onChange(of: selection.wrappedValue, initial: true) {
                 presenter.update(
                     selection: selection, items: items, configuration: configuration,
-                    registry: registry, image: image, actions: actions, page: page
+                    registry: registry, image: image, actions: actions, page: page, menu: menu
                 )
             }
     }
@@ -378,4 +399,22 @@ public struct ImagePreviewPageIndicator: View {
         .accessibilityElement()
         .accessibilityLabel(Text("\(context.index + 1) of \(context.count)"))
     }
+}
+
+// MARK: - Menu
+
+#if canImport(UIKit)
+/// The platform's menu type: `UIMenu`, or `NSMenu` on macOS.
+public typealias PreviewPlatformMenu = UIMenu
+#elseif canImport(AppKit)
+public typealias PreviewPlatformMenu = NSMenu
+#endif
+
+/// The menu `imagePreviewMenu` gives, for any item (one of another type gets none).
+struct PreviewMenuProvider: @unchecked Sendable {
+    let menu: @MainActor (Any) -> PreviewPlatformMenu?
+}
+
+extension EnvironmentValues {
+    @Entry var imagePreviewMenu: PreviewMenuProvider? = nil
 }

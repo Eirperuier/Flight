@@ -29,6 +29,9 @@ public final class ImagePreviewController {
     public var onDidDismiss: (() -> Void)?
     /// The window's title while the images cover it.
     public var title: String?
+    /// What a secondary click (or a control-click) on the image at an index offers, as a context menu
+    /// there; nil offers nothing. Save the image or video with ``PreviewPhotos``.
+    public var menu: ((Int) -> NSMenu?)?
     /// Buttons for the image on screen (share, delete), beside the close button: on the window's toolbar
     /// if it has one, at the end of its title bar if not. A click on an image hides and shows them.
     public var actionsView: NSView?
@@ -401,6 +404,12 @@ public final class ImagePreviewController {
     }
 
     private var currentPage: PageView? { pages[index] }
+
+    /// The menu for the image on screen, while it rests on its page.
+    fileprivate func menuForShownImage() -> NSMenu? {
+        guard phase == .presented, let menu else { return nil }
+        return menu(index)
+    }
 
     /// Springs the pager to a page, carrying the drag's velocity.
     private func settlePager(at target: Int, velocity: CGFloat) {
@@ -858,9 +867,16 @@ public final class ImagePreviewController {
             other === doubleClickRecognizer
         }
 
-        // Clicks must not reach the window underneath.
-        override func mouseDown(with event: NSEvent) {}
-        override func rightMouseDown(with event: NSEvent) {}
+        // Clicks must not reach the window underneath; a secondary one opens the image's menu.
+        override func mouseDown(with event: NSEvent) {
+            if event.modifierFlags.contains(.control) { showMenu(event) }
+        }
+        override func rightMouseDown(with event: NSEvent) { showMenu(event) }
+
+        private func showMenu(_ event: NSEvent) {
+            guard let menu = controller?.menuForShownImage() else { return }
+            NSMenu.popUpContextMenu(menu, with: event, for: self)
+        }
 
         @objc func click(_ g: NSClickGestureRecognizer) {
             controller?.handleClick(at: g.location(in: self))

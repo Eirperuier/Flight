@@ -30,6 +30,18 @@ public final class ImagePreviewController {
     public var onDismiss: (() -> Void)?
     /// The viewer finished closing and is gone.
     public var onDidDismiss: (() -> Void)?
+    /// What a long press on the image at an index offers (on the Mac, a secondary click too): the
+    /// system's context menu, the image lifting out of the page under it; nil offers nothing. Save the
+    /// image or video with ``PreviewPhotos``.
+    ///
+    /// ```swift
+    /// preview.menu = { i in
+    ///     UIMenu(children: [UIAction(title: "Save", image: UIImage(systemName: "square.and.arrow.down")) { _ in
+    ///         Task { try await PreviewPhotos.save(file: files[i]) }
+    ///     }])
+    /// }
+    /// ```
+    public var menu: ((Int) -> UIMenu?)?
     /// The page in the viewer's navigation controller. Set its `navigationItem` and `toolbarItems`
     /// for the bars over the images, which a tap hides and shows and a drag fades.
     public var page: UIViewController { pageController ?? stage }
@@ -173,6 +185,7 @@ public final class ImagePreviewController {
     private lazy var singleTap = UITapGestureRecognizer(target: gestureTarget, action: #selector(GestureTarget.tap(_:)))
     private lazy var doubleTap = UITapGestureRecognizer(target: gestureTarget, action: #selector(GestureTarget.doubleTap(_:)))
     private lazy var gestureDelegate = GestureDelegate(self)
+    private lazy var menuDelegate = MenuDelegate(self)
 
     // MARK: Building
 
@@ -214,6 +227,21 @@ public final class ImagePreviewController {
         dismissPan.allowedTouchTypes = []
         #endif
         [dismissPan, singleTap, doubleTap].forEach(view.addGestureRecognizer)
+        view.addInteraction(UIContextMenuInteraction(delegate: menuDelegate))
+    }
+
+    /// The menu for the image on screen, while it rests on its page with its picture there.
+    fileprivate func menuForShownImage() -> UIMenu? {
+        guard phase == .presented, let menu, currentPage?.image != nil else { return nil }
+        return menu(index)
+    }
+
+    /// The image on screen as the menu lifts it: its picture as it is on the page, zoomed or not.
+    fileprivate func menuPreview() -> UITargetedPreview? {
+        guard let page = currentPage, page.image != nil, page.imageView.window != nil else { return nil }
+        let parameters = UIPreviewParameters()
+        parameters.backgroundColor = .clear
+        return UITargetedPreview(view: page.imageView, parameters: parameters)
     }
 
     fileprivate func layout(in view: UIView) {
@@ -1022,6 +1050,35 @@ public final class ImagePreviewController {
         @objc func pan(_ g: UIPanGestureRecognizer) { controller?.handlePan(g) }
         @objc func tap(_ g: UITapGestureRecognizer) { controller?.handleTap(g) }
         @objc func doubleTap(_ g: UITapGestureRecognizer) { controller?.handleDoubleTap(g) }
+    }
+
+    @MainActor private final class MenuDelegate: NSObject, UIContextMenuInteractionDelegate {
+        weak var controller: ImagePreviewController?
+        init(_ controller: ImagePreviewController) { self.controller = controller }
+
+        func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
+            configurationForMenuAtLocation location: CGPoint
+        ) -> UIContextMenuConfiguration? {
+            guard let menu = controller?.menuForShownImage() else { return nil }
+            return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in menu }
+        }
+
+        func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
+            configuration: UIContextMenuConfiguration,
+            highlightPreviewForItemWithIdentifier identifier: any NSCopying
+        ) -> UITargetedPreview? {
+            controller?.menuPreview()
+        }
+
+        func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction,
+            configuration: UIContextMenuConfiguration,
+            dismissalPreviewForItemWithIdentifier identifier: any NSCopying
+        ) -> UITargetedPreview? {
+            controller?.menuPreview()
+        }
     }
 
     @MainActor private final class GestureDelegate: NSObject, UIGestureRecognizerDelegate, UIScrollViewDelegate {
