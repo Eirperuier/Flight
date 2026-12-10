@@ -1,12 +1,13 @@
 #if canImport(UIKit)
 import UIKit
 
-/// One page of the viewer: its still fitted to the screen and the content's view over it; pinch and double-tap to zoom.
+/// One page of the viewer: its still fitted to the screen and the content's view over it; pinch to zoom, and double
+/// tap where its host calls `toggleZoom(at:)`. Public for a page of another viewer showing a picture the same way.
 /// With no still yet it waits (`WaitingLayout`): the thumbnail's picture at its own size, a spinner under it, a mark
 /// in the spinner's place once nothing is coming; the still grows out of the picture as it arrives.
-final class PreviewPageView: UIScrollView, UIScrollViewDelegate {
-    let imageView = UIImageView()
-    var maximumZoomFactor: CGFloat = 4 {
+public final class PreviewPageView: UIScrollView, UIScrollViewDelegate {
+    public let imageView = UIImageView()
+    public var maximumZoomFactor: CGFloat = 4 {
         didSet { updateZoomLimits() }
     }
     private var laidOutSize: CGSize = .zero
@@ -17,7 +18,7 @@ final class PreviewPageView: UIScrollView, UIScrollViewDelegate {
     private let spinner = UIActivityIndicatorView(style: .large)
     private let mark = UIImageView(image: UIImage(systemName: "exclamationmark.triangle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 28)))
 
-    override init(frame: CGRect) {
+    public override init(frame: CGRect) {
         super.init(frame: frame)
         delegate = self
         showsVerticalScrollIndicator = false
@@ -42,7 +43,7 @@ final class PreviewPageView: UIScrollView, UIScrollViewDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    var image: UIImage? { imageView.image }
+    public var image: UIImage? { imageView.image }
 
     /// The content's view, over the still.
     func setLiveView(_ view: UIView?) {
@@ -53,7 +54,7 @@ final class PreviewPageView: UIScrollView, UIScrollViewDelegate {
     }
 
     /// Shows the content's still, fitted; `growing` out of the picture it waited with, as it does on screen.
-    func setImage(_ image: UIImage, growing: Bool = false) {
+    public func setImage(_ image: UIImage, growing: Bool = false) {
         let waited = isWaiting ? (standIn.image != nil ? standIn.frame : CGRect(origin: spinner.center, size: .zero)) : nil
         if isWaiting { stopWaiting(fading: growing) }
         imageView.image = image
@@ -67,7 +68,7 @@ final class PreviewPageView: UIScrollView, UIScrollViewDelegate {
 
     /// No still yet: the thumbnail's `picture` (its corners `cornerRadius`) waits, a spinner under it, or a mark
     /// once nothing is coming (`failed`).
-    func wait(showing picture: UIImage?, cornerRadius: CGFloat, failed: Bool) {
+    public func wait(showing picture: UIImage?, cornerRadius: CGFloat, failed: Bool) {
         isWaiting = true
         imageView.image = nil
         imageView.isHidden = true
@@ -123,7 +124,7 @@ final class PreviewPageView: UIScrollView, UIScrollViewDelegate {
         imageView.layer.add(fade, forKey: "preview.growFade")
     }
 
-    override func layoutSubviews() {
+    public override func layoutSubviews() {
         super.layoutSubviews()
         if bounds.size != laidOutSize { fit() }
         if isWaiting { layoutWaiting() }
@@ -139,9 +140,9 @@ final class PreviewPageView: UIScrollView, UIScrollViewDelegate {
     /// The image's rect on screen when fitted (not zoomed).
     var fittedFrame: CGRect { CGRect(origin: .zero, size: bounds.size).placing(imageSize, .fit) }
 
-    var isZoomed: Bool { zoomScale > minimumZoomScale + 0.01 }
+    public var isZoomed: Bool { zoomScale > minimumZoomScale + 0.01 }
 
-    func resetZoom(animated: Bool = false) {
+    public func resetZoom(animated: Bool = false) {
         if isZoomed { setZoomScale(minimumZoomScale, animated: animated) }
     }
 
@@ -176,7 +177,7 @@ final class PreviewPageView: UIScrollView, UIScrollViewDelegate {
     }
 
     /// Double tap: zoom in on the tapped point, or back out.
-    func toggleZoom(at point: CGPoint) {
+    public func toggleZoom(at point: CGPoint) {
         guard !isWaiting else { return }
         if isZoomed {
             setZoomScale(minimumZoomScale, animated: true)
@@ -189,13 +190,13 @@ final class PreviewPageView: UIScrollView, UIScrollViewDelegate {
     }
 
     // Unzoomed, the image has nowhere to scroll: leave the drag to swiping and closing.
-    override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+    public override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
         if g === panGestureRecognizer, !isZoomed { return false }
         return super.gestureRecognizerShouldBegin(g)
     }
 
-    func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
+    public func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
 
-    func scrollViewDidZoom(_ scrollView: UIScrollView) { centerContent() }
+    public func scrollViewDidZoom(_ scrollView: UIScrollView) { centerContent() }
 }
 #endif
