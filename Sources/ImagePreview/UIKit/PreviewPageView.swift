@@ -45,12 +45,32 @@ public final class PreviewPageView: UIScrollView, UIScrollViewDelegate {
 
     public var image: UIImage? { imageView.image }
 
-    /// The content's view, over the still.
-    func setLiveView(_ view: UIView?) {
-        guard let view else { return }
-        view.frame = imageView.bounds
+    private var liveView: UIView?
+    /// Its content's view is live (`PreviewContent.isInteractive`): it fills the page and takes the touches,
+    /// and the page doesn't zoom.
+    public private(set) var isInteractive = false
+
+    /// The content's view, over the still; a live one (`interactive`) over the whole page, the still hidden
+    /// under it.
+    func setLiveView(_ view: UIView?, interactive: Bool = false) {
+        liveView?.removeFromSuperview()
+        liveView = view
+        isInteractive = interactive && view != nil
+        guard let view else { return updateZoomLimits() }
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        imageView.addSubview(view)
+        if isInteractive {
+            if isWaiting { stopWaiting(fading: true) }
+            resetZoom()
+            fit()
+            view.frame = CGRect(origin: .zero, size: bounds.size)
+            view.isUserInteractionEnabled = true
+            addSubview(view)
+            imageView.isHidden = true
+        } else {
+            view.frame = imageView.bounds
+            imageView.addSubview(view)
+        }
+        updateZoomLimits()
     }
 
     /// Shows the content's still, fitted; `growing` out of the picture it waited with, as it does on screen.
@@ -58,6 +78,8 @@ public final class PreviewPageView: UIScrollView, UIScrollViewDelegate {
         let waited = isWaiting ? (standIn.image != nil ? standIn.frame : CGRect(origin: spinner.center, size: .zero)) : nil
         if isWaiting { stopWaiting(fading: growing) }
         imageView.image = image
+        // Under a live view, the still only flies.
+        imageView.isHidden = isInteractive
         let size = image.size
         let sameShape = size.hasArea && imageSize.hasArea
             && abs(size.width / size.height - imageSize.width / imageSize.height) < 0.002
@@ -86,7 +108,8 @@ public final class PreviewPageView: UIScrollView, UIScrollViewDelegate {
 
     /// The picture on screen, in `view`: the still, or the thumbnail's while the page waits.
     func shownFrame(in view: UIView) -> CGRect {
-        isWaiting ? convert(standIn.frame, to: view) : imageView.convert(imageView.bounds, to: view)
+        if isInteractive { return convert(CGRect(origin: .zero, size: bounds.size), to: view) }
+        return isWaiting ? convert(standIn.frame, to: view) : imageView.convert(imageView.bounds, to: view)
     }
 
     private func stopWaiting(fading: Bool) {
@@ -154,6 +177,13 @@ public final class PreviewPageView: UIScrollView, UIScrollViewDelegate {
         contentSize = fitted.size
         updateZoomLimits()
         centerContent()
+        if isInteractive {
+            // The live view fills the page, which doesn't move.
+            contentSize = bounds.size
+            contentInset = .zero
+            contentOffset = .zero
+            liveView?.frame = CGRect(origin: .zero, size: bounds.size)
+        }
     }
 
     /// Zooming in far enough to fill the screen first, as Photos does; otherwise a fixed step.
@@ -167,7 +197,7 @@ public final class PreviewPageView: UIScrollView, UIScrollViewDelegate {
     private func updateZoomLimits() {
         minimumZoomScale = 1
         // Nothing to zoom into while it waits.
-        maximumZoomScale = isWaiting ? 1 : max(maximumZoomFactor, doubleTapScale)
+        maximumZoomScale = isWaiting || isInteractive ? 1 : max(maximumZoomFactor, doubleTapScale)
     }
 
     private func centerContent() {
@@ -178,7 +208,7 @@ public final class PreviewPageView: UIScrollView, UIScrollViewDelegate {
 
     /// Double tap: zoom in on the tapped point, or back out.
     public func toggleZoom(at point: CGPoint) {
-        guard !isWaiting else { return }
+        guard !isWaiting, !isInteractive else { return }
         if isZoomed {
             setZoomScale(minimumZoomScale, animated: true)
             return
@@ -197,6 +227,6 @@ public final class PreviewPageView: UIScrollView, UIScrollViewDelegate {
 
     public func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
 
-    public func scrollViewDidZoom(_ scrollView: UIScrollView) { centerContent() }
+    public func scrollViewDidZoom(_ scrollView: UIScrollView) { if !isInteractive { centerContent() } }
 }
 #endif

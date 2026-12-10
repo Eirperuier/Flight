@@ -52,6 +52,14 @@ public protocol PreviewContent: AnyObject {
     /// ``PreviewContentState/onScreen`` or ``PreviewContentState/moving`` and pauses when it is
     /// ``PreviewContentState/offScreen``.
     func setState(_ state: PreviewContentState)
+    /// Its view on the page is live (a document: it scrolls, follows links, selects text): it fills the page
+    /// over the still and takes the touches. The page doesn't zoom, a tap is the content's (the bars stay), and
+    /// a drag closes the viewer only where ``closesByDragging(_:)`` lets it. Asked as a page is built and
+    /// after `changed`; its view for the page is asked again once it says it is live.
+    var isInteractive: Bool { get }
+    /// For a live content: whether a drag going `velocity` (in points a second, on the page) closes the
+    /// viewer rather than moving the content (a pull down at its top, say).
+    func closesByDragging(_ velocity: CGPoint) -> Bool
 }
 
 extension PreviewContent {
@@ -60,6 +68,8 @@ extension PreviewContent {
     public func cancel() {}
     public func makeView(for place: PreviewContentPlace) -> PreviewPlatformView? { nil }
     public func setState(_ state: PreviewContentState) {}
+    public var isInteractive: Bool { false }
+    public func closesByDragging(_ velocity: CGPoint) -> Bool { true }
 }
 
 /// Where a content's view goes.

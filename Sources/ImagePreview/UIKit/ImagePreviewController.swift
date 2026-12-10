@@ -232,7 +232,7 @@ public final class ImagePreviewController {
 
     /// The menu for the image on screen, while it rests on its page with its picture there.
     fileprivate func menuForShownImage() -> UIMenu? {
-        guard phase == .presented, let menu, currentPage?.image != nil else { return nil }
+        guard phase == .presented, let menu, let page = currentPage, page.image != nil, !page.isInteractive else { return nil }
         return menu(index)
     }
 
@@ -307,6 +307,10 @@ public final class ImagePreviewController {
     private func didLoad(at i: Int) {
         if let page = pages[i] {
             let before = page.image != nil ? page.imageView.layer.contents : nil
+            let content = content(i)
+            if content.isInteractive, !page.isInteractive {
+                page.setLiveView(content.makeView(for: .page), interactive: true)
+            }
             // On screen, the still grows out of the picture the page waited with.
             fill(page, at: i, growing: i == index && phase == .presented)
             if let before { crossfade(page.imageView, from: before) }
@@ -325,7 +329,9 @@ public final class ImagePreviewController {
     private func fill(_ page: PreviewPageView, at i: Int, growing: Bool = false) {
         let content = content(i)
         if let still = content.still() {
-            page.setImage(still, growing: growing)
+            page.setImage(still, growing: growing && !page.isInteractive)
+        } else if page.isInteractive {
+            // Live, it shows itself: nothing to wait for.
         } else {
             page.wait(showing: fallbacks[i], cornerRadius: fallbackCorners[i] ?? 0, failed: content.failed)
         }
@@ -353,8 +359,9 @@ public final class ImagePreviewController {
         for i in wanted where pages[i] == nil {
             let page = PreviewPageView(frame: pageFrame(i))
             page.maximumZoomFactor = configuration.maximumZoomScale
+            let content = content(i)
+            page.setLiveView(content.makeView(for: .page), interactive: content.isInteractive)
             fill(page, at: i)
-            page.setLiveView(content(i).makeView(for: .page))
             pager.addSubview(page)
             pages[i] = page
         }
@@ -660,6 +667,8 @@ public final class ImagePreviewController {
             return true
         case .presented:
             guard let page = currentPage, !page.isZoomed else { return false }
+            // A live page closes only where its content lets it; otherwise the drag is the content's.
+            if page.isInteractive, !content(index).closesByDragging(velocity) { return false }
             return !pager.isDragging && !pager.isDecelerating
         case .dragging, .closing, .closed:
             return false
@@ -1086,11 +1095,24 @@ public final class ImagePreviewController {
         init(_ controller: ImagePreviewController) { self.controller = controller }
 
         func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            // On a live page, taps are the content's.
+            if let controller, g === controller.singleTap || g === controller.doubleTap {
+                return controller.currentPage?.isInteractive != true
+            }
             guard let controller, let pan = g as? UIPanGestureRecognizer, pan === controller.dismissPan else { return true }
             // A swipe's first scroll can come with no speed yet: its way so far then.
             var velocity = pan.velocity(in: pan.view)
             if velocity == .zero { velocity = pan.translation(in: pan.view) }
             return controller.canBeginDrag(velocity: velocity)
+        }
+
+        /// On a live page, the content's own drags (its scrolling) wait to see whether the drag closes the
+        /// viewer, which decides as it starts (`canBeginDrag`).
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            guard let controller, g === controller.dismissPan, other is UIPanGestureRecognizer,
+                  let page = controller.currentPage, page.isInteractive,
+                  let view = other.view, view !== page, view.isDescendant(of: page) else { return false }
+            return true
         }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) { controller?.pagerDidScroll() }
