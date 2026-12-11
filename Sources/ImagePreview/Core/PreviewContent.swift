@@ -57,6 +57,9 @@ public protocol PreviewContent: AnyObject {
     /// a drag closes the viewer only where ``closesByDragging(_:)`` lets it. Asked as a page is built and
     /// after `changed`; its view for the page is asked again once it says it is live.
     var isInteractive: Bool { get }
+    /// Whether it is a document (it reads as the app does: its light or dark, its ground), known before it has
+    /// loaded; by default, once it is live.
+    var isDocument: Bool { get }
     /// For a live content: whether a drag going `velocity` (in points a second, on the page) closes the
     /// viewer rather than moving the content (a pull down at its top, say).
     func closesByDragging(_ velocity: CGPoint) -> Bool
@@ -69,6 +72,7 @@ extension PreviewContent {
     public func makeView(for place: PreviewContentPlace) -> PreviewPlatformView? { nil }
     public func setState(_ state: PreviewContentState) {}
     public var isInteractive: Bool { false }
+    public var isDocument: Bool { isInteractive }
     public func closesByDragging(_ velocity: CGPoint) -> Bool { true }
 }
 

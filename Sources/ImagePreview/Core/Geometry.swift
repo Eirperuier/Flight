@@ -6,6 +6,9 @@ public enum PreviewContentMode: Sendable, Hashable {
     case fill
     /// The whole image is visible inside the frame (SwiftUI `scaledToFit`, UIKit `.scaleAspectFit`).
     case fit
+    /// The image fills the frame and is cropped from its foot: its top shows (a document's first page, a
+    /// page's top as its thumbnail).
+    case fillTop
 }
 
 extension CGSize {
@@ -19,9 +22,9 @@ extension CGRect {
     func placing(_ size: CGSize, _ mode: PreviewContentMode) -> CGRect {
         guard size.hasArea, width > 0, height > 0 else { return self }
         let sx = width / size.width, sy = height / size.height
-        let scale = mode == .fill ? max(sx, sy) : min(sx, sy)
+        let scale = mode == .fit ? min(sx, sy) : max(sx, sy)
         let w = size.width * scale, h = size.height * scale
-        return CGRect(x: midX - w / 2, y: midY - h / 2, width: w, height: h)
+        return CGRect(x: midX - w / 2, y: mode == .fillTop ? minY : midY - h / 2, width: w, height: h)
     }
 
     /// This rect scaled by `scale` about `anchor`, then moved by `offset`.
@@ -106,7 +109,7 @@ struct HeroState: Equatable {
     /// The thumbnail's state: the image placed in the thumbnail's frame as the thumbnail draws it.
     static func source(frame: CGRect, imageSize: CGSize, mode: PreviewContentMode, cornerRadius: CGFloat) -> HeroState {
         let image = frame.placing(imageSize, mode)
-        return HeroState(image: image, clip: mode == .fill ? frame : image, cornerRadius: cornerRadius, backdrop: 0)
+        return HeroState(image: image, clip: mode == .fit ? image : frame, cornerRadius: cornerRadius, backdrop: 0)
     }
 
     /// Where the image goes when there is no thumbnail to go to: a little smaller, fading out.

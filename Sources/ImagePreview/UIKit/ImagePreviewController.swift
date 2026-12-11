@@ -396,7 +396,7 @@ public final class ImagePreviewController {
     /// A document looks as the app does (its light or dark, its ground); a picture or a film on black, the bars
     /// light over it. Paging from one to the other, the look crossfades.
     private func updateLook(animated: Bool) {
-        let document = content(index).isInteractive
+        let document = content(index).isDocument
         guard document != showsDocument else { return }
         showsDocument = document
         let change = {
@@ -500,6 +500,9 @@ public final class ImagePreviewController {
         showHero(image)
         phase = .opening
         hideSource()
+        // Under the flight, unseen but drawn: a document's view draws as soon as it comes, not once it lands.
+        pager.alpha = 0
+        pager.isHidden = false
 
         let fitted = fittedFrame
         castShadow(from: source)
@@ -543,6 +546,7 @@ public final class ImagePreviewController {
         phase = .presented
         if let page = currentPage { fill(page, at: index) }
         pager.isHidden = false
+        pager.alpha = 1
         hideHero()
         setAccessories(visible: true)
         navigation?.setNeedsUpdateOfHomeIndicatorAutoHidden()
