@@ -160,8 +160,21 @@ public final class PreviewPageView: UIScrollView, UIScrollViewDelegate {
         mark.center = spinner.center
     }
 
+    /// What of the page the screen keeps for itself (the status bar, the home indicator, a camera's side): the
+    /// image fits inside the rest, unzoomed; zoomed in, it can go under them.
+    var fitInsets: UIEdgeInsets = .zero {
+        didSet {
+            guard fitInsets != oldValue else { return }
+            laidOutSize = .zero
+            setNeedsLayout()
+        }
+    }
+
+    /// Where the image fits, unzoomed.
+    private var fitRoom: CGRect { CGRect(origin: .zero, size: bounds.size).inset(by: fitInsets) }
+
     /// The image's rect on screen when fitted (not zoomed).
-    var fittedFrame: CGRect { CGRect(origin: .zero, size: bounds.size).placing(imageSize, .fit) }
+    var fittedFrame: CGRect { fitRoom.placing(imageSize, .fit) }
 
     public var isZoomed: Bool { zoomScale > minimumZoomScale + 0.01 }
 
@@ -200,10 +213,20 @@ public final class PreviewPageView: UIScrollView, UIScrollViewDelegate {
         maximumZoomScale = isWaiting || isInteractive ? 1 : max(maximumZoomFactor, doubleTapScale)
     }
 
+    /// In the middle of the room the screen leaves while it fits there; larger, in the middle of the page.
     private func centerContent() {
-        let x = max((bounds.width - contentSize.width) / 2, 0)
-        let y = max((bounds.height - contentSize.height) / 2, 0)
-        contentInset = UIEdgeInsets(top: y, left: x, bottom: y, right: x)
+        let room = fitRoom
+        func start(_ size: CGFloat, room roomStart: CGFloat, _ roomSize: CGFloat, page: CGFloat) -> CGFloat {
+            size <= roomSize ? roomStart + (roomSize - size) / 2 : max((page - size) / 2, 0)
+        }
+        let x = start(contentSize.width, room: room.minX, room.width, page: bounds.width)
+        let y = start(contentSize.height, room: room.minY, room.height, page: bounds.height)
+        contentInset = UIEdgeInsets(
+            top: y,
+            left: x,
+            bottom: max(bounds.height - contentSize.height - y, 0),
+            right: max(bounds.width - contentSize.width - x, 0)
+        )
     }
 
     /// Double tap: zoom in on the tapped point, or back out.

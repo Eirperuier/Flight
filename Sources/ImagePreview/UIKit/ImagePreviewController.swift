@@ -262,7 +262,10 @@ public final class ImagePreviewController {
         pager.frame = pagerFrame
         pager.contentSize = CGSize(width: width * CGFloat(count), height: bounds.height)
         pager.contentOffset = CGPoint(x: width * CGFloat(index), y: 0)
-        for (i, page) in pages { page.frame = pageFrame(i) }
+        for (i, page) in pages {
+            page.frame = pageFrame(i)
+            page.fitInsets = fitInsets
+        }
         isLayingOut = false
         updatePages()
         openIfNeeded()
@@ -362,6 +365,7 @@ public final class ImagePreviewController {
         }
         for i in wanted where pages[i] == nil {
             let page = PreviewPageView(frame: pageFrame(i))
+            page.fitInsets = fitInsets
             page.maximumZoomFactor = configuration.maximumZoomScale
             let content = content(i)
             page.setLiveView(content.makeView(for: .page), interactive: content.isInteractive)
@@ -458,13 +462,18 @@ public final class ImagePreviewController {
 
     // MARK: Opening and closing
 
-    /// Where the image is on its page: fitted to the screen; a picture of the thumbnail standing in for it
-    /// where the page waits (`WaitingLayout`).
+    /// Where the image is on its page: fitted inside what the screen leaves (`fitInsets`), a document's page the
+    /// whole of it; a picture of the thumbnail standing in for it where the page waits (`WaitingLayout`).
     private var fittedFrame: CGRect {
         guard let root else { return .zero }
         let size = hero.imageView.image?.size ?? .zero
-        return heroShowsStandIn ? WaitingLayout.picture(size, in: root.bounds) : root.bounds.placing(size, .fit)
+        if heroShowsStandIn { return WaitingLayout.picture(size, in: root.bounds) }
+        let room = content(index).isDocument ? root.bounds : root.bounds.inset(by: fitInsets)
+        return room.placing(size, .fit)
     }
+
+    /// What the screen keeps for itself (the status bar, the home indicator): a picture fits inside the rest.
+    private var fitInsets: UIEdgeInsets { root?.window?.safeAreaInsets ?? .zero }
 
     /// The image open on its page; a picture of the thumbnail keeps the thumbnail's corners.
     private var presentedState: HeroState {
