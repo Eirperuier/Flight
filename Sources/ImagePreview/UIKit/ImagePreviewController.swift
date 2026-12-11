@@ -179,6 +179,9 @@ public final class ImagePreviewController {
     fileprivate var barsAlpha: CGFloat = 0
     /// The status bar is drawn as the app draws it, not light over the dark backdrop.
     private var statusBarFollowsApp = false
+    /// The page shown is a document (live: it scrolls, its text selects): the viewer looks as the app does, its
+    /// ground the app's, not a picture's black.
+    private var showsDocument = false
 
     private lazy var gestureTarget = GestureTarget(self)
     private lazy var dismissPan = UIPanGestureRecognizer(target: gestureTarget, action: #selector(GestureTarget.pan(_:)))
@@ -305,6 +308,7 @@ public final class ImagePreviewController {
     }
 
     private func didLoad(at i: Int) {
+        if i == index { updateLook(animated: phase != .closed) }
         if let page = pages[i] {
             let before = page.image != nil ? page.imageView.layer.contents : nil
             let content = content(i)
@@ -380,6 +384,7 @@ public final class ImagePreviewController {
         guard i != context.index else { return }
         context.index = i
         updateContentState()
+        updateLook(animated: true)
         // The owner first, so the thumbnail hidden is the one it shows the image in now (a
         // stack gives one only while it's on top).
         onIndexChange?(i)
@@ -387,6 +392,27 @@ public final class ImagePreviewController {
     }
 
     private var currentPage: PreviewPageView? { pages[index] }
+
+    /// A document looks as the app does (its light or dark, its ground); a picture or a film on black, the bars
+    /// light over it. Paging from one to the other, the look crossfades.
+    private func updateLook(animated: Bool) {
+        let document = content(index).isInteractive
+        guard document != showsDocument else { return }
+        showsDocument = document
+        let change = {
+            self.navigation?.overrideUserInterfaceStyle = document ? .unspecified : .dark
+            self.backdrop.backgroundColor =
+                document ? .systemBackground : UIColor(cgColor: self.configuration.backgroundColor)
+        }
+        if animated, navigation?.view.window != nil {
+            UIView.animate(withDuration: 0.25, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction], animations: change)
+        } else {
+            change()
+        }
+        #if !os(visionOS)
+        navigation?.setNeedsStatusBarAppearanceUpdate()
+        #endif
+    }
 
     // MARK: Sources
 
@@ -468,6 +494,7 @@ public final class ImagePreviewController {
         }
         updatePages()
         if let page = currentPage { fill(page, at: index) }
+        updateLook(animated: false)
 
         let image = currentImage(index)
         showHero(image)
@@ -750,9 +777,12 @@ public final class ImagePreviewController {
     fileprivate var hidesHomeIndicator: Bool { !statusBarFollowsApp && !context.accessoriesVisible }
 
     #if !os(visionOS)
-    /// Light over the backdrop; while closing, whatever the app underneath asks for.
+    /// Light over the backdrop (over a document, as the app's look draws it); while closing, whatever the app
+    /// underneath asks for.
     fileprivate var statusBarStyle: UIStatusBarStyle {
-        guard statusBarFollowsApp, let app = appStatusBarController(\.childForStatusBarStyle) else { return .lightContent }
+        guard statusBarFollowsApp, let app = appStatusBarController(\.childForStatusBarStyle) else {
+            return showsDocument ? .default : .lightContent
+        }
         return app.preferredStatusBarStyle
     }
 
@@ -1188,7 +1218,8 @@ final class PreviewNavigationController: UINavigationController {
         super.viewDidLoad()
         view.backgroundColor = .clear
         view.accessibilityViewIsModal = true
-        // Light bars with nothing behind them, over the dark backdrop.
+        // Light bars with nothing behind them, over the dark backdrop; a document's as the app's look draws them
+        // (`updateLook`).
         overrideUserInterfaceStyle = .dark
         let bar = UINavigationBarAppearance()
         bar.configureWithTransparentBackground()
