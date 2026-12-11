@@ -492,6 +492,19 @@ public final class ImagePreviewController {
             }
             self.layers = nil
         }
+        // Nothing to fly (no thumbnail on screen, nothing to show yet, a document): the page fades in at once,
+        // rather than after an empty flight.
+        if image == nil {
+            setHero(.presented(fitted))
+            backdrop.alpha = 0
+            didSettlePresented()
+            pager.alpha = 0
+            UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+                self.backdrop.alpha = 1
+                self.pager.alpha = 1
+            }
+            return
+        }
         setHero(.vanished(from: fitted))
         animateHero(to: presentedState, spring: configuration.transitionSpring) { [weak self] in
             self?.didSettlePresented()
